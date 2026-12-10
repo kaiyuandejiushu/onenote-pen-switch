@@ -1,0 +1,18 @@
+# build output
+dist/
+bin/
+obj/
+
+# runtime artifacts
+*.exe
+*.pdb
+log.txt
+*.bak
+
+# editor / OS noise
+.vs/
+*.user
+Thumbs.db
+desktop.ini
+.DS_Store
+.ghlogin.log
