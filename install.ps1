@@ -28,11 +28,8 @@ New-Item -ItemType Directory -Force -Path $dst | Out-Null
 Get-Process OneNotePenSwitch -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep -Milliseconds 400
 
+# v3 不再需要 pens.ini：settings.json 由程序首次运行自动生成（保留已有设置）
 Copy-Item $exe $dst -Force
-$cfg = Join-Path $root 'config\pens.ini'
-if ((Test-Path $cfg) -and -not (Test-Path (Join-Path $dst 'pens.ini'))) {
-    Copy-Item $cfg $dst -Force
-}
 
 Set-ItemProperty -Path $runKey -Name $runName -Value ('"' + (Join-Path $dst 'OneNotePenSwitch.exe') + '"')
 Start-Process -FilePath (Join-Path $dst 'OneNotePenSwitch.exe') -WorkingDirectory $dst

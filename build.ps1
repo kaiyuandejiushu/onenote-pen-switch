@@ -3,11 +3,12 @@
 $ErrorActionPreference = 'Stop'
 
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
-$src  = Join-Path $root 'src\Program.cs'
+$src  = Join-Path $root 'src'
 $dist = Join-Path $root 'dist'
 $out  = Join-Path $dist 'OneNotePenSwitch.exe'
 
-if (-not (Test-Path $src)) { throw "source not found: $src" }
+$srcFiles = Get-ChildItem -Path $src -Filter '*.cs' | Select-Object -ExpandProperty FullName
+if (-not $srcFiles) { throw "no .cs sources under $src" }
 New-Item -ItemType Directory -Force -Path $dist | Out-Null
 
 # --- locate csc.exe (64-bit first) ---
@@ -19,9 +20,10 @@ foreach ($p in @(
 }
 if (-not $csc) { throw "csc.exe (.NET Framework 4.x) not found" }
 
-# --- locate UI Automation / WindowsBase reference assemblies in the GAC ---
+# --- reference assemblies (standard + GAC-discovered) ---
 $gac = Join-Path $env:WINDIR 'Microsoft.NET\assembly\GAC_MSIL'
-$refs = @('/r:System.dll', '/r:System.Core.dll', '/r:System.Drawing.dll', '/r:System.Windows.Forms.dll')
+$refs = @('/r:System.dll', '/r:System.Core.dll', '/r:System.Drawing.dll',
+          '/r:System.Windows.Forms.dll', '/r:System.Runtime.Serialization.dll')
 foreach ($name in @('UIAutomationClient', 'UIAutomationTypes', 'WindowsBase')) {
     $dll = Get-ChildItem -Path (Join-Path $gac $name) -Filter "$name.dll" -Recurse -ErrorAction SilentlyContinue |
            Select-Object -First 1
@@ -31,9 +33,7 @@ foreach ($name in @('UIAutomationClient', 'UIAutomationTypes', 'WindowsBase')) {
 
 Write-Host "csc : $csc"
 Write-Host "out : $out"
-& $csc /nologo /target:winexe /optimize+ /codepage:65001 "/out:$out" $refs $src
+& $csc /nologo /target:winexe /optimize+ /codepage:65001 "/out:$out" $refs $srcFiles
 if ($LASTEXITCODE -ne 0) { throw "compile failed ($LASTEXITCODE)" }
 
-# ship the default config next to the exe
-Copy-Item (Join-Path $root 'config\pens.ini') $dist -Force
 Write-Host "done. run: $out"

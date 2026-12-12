@@ -12,8 +12,13 @@ param(
     [int]$StartKey = 13,          # first virtual key: F13 (0x7C)
     [int]$Count = 8,              # number of tablet buttons
     [string[]]$Names = @(),       # optional label for each button (any language)
+    [switch]$V3,                  # pre-fill the default labels of OneNotePenSwitch v3
     [switch]$DryRun
 )
+
+if ($V3 -and $Names.Count -eq 0) {
+    $Names = @('1 Esc','2 笔循环','3 笔/语音','4 撤销','5 截屏','6 复制','7 粘贴','8 Ctrl')
+}
 
 $ErrorActionPreference = 'Stop'
 

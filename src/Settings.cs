@@ -1,0 +1,84 @@
+// OneNotePenSwitch v3 - 配置模型与持久化
+using System;
+using System.IO;
+using System.Runtime.Serialization;
+using System.Runtime.Serialization.Json;
+using System.Windows.Forms;
+
+namespace OneNotePenSwitch
+{
+    [DataContract]
+    internal sealed class Settings
+    {
+        [DataMember] public int Version = 3;
+        [DataMember] public int HoldMs = 400;             // 长按判定阈值 (ms)
+        [DataMember] public int ZoomIntervalMs = 250;     // 连续缩放间隔 (ms, 越小越快)
+        [DataMember] public string[] CyclePens = { "笔划橡皮擦", "笔: 红色", "文本笔", "笔: 黑色" };
+    }
+
+    internal static class SettingsStore
+    {
+        public static string PathFor(string exeDir) { return Path.Combine(exeDir, "settings.json"); }
+
+        public static Settings Load(string path)
+        {
+            var s = new Settings();
+            try
+            {
+                if (File.Exists(path))
+                {
+                    using (var fs = File.OpenRead(path))
+                    {
+                        var loaded = (Settings)new DataContractJsonSerializer(typeof(Settings)).ReadObject(fs);
+                        if (loaded != null) s = loaded;
+                    }
+                }
+            }
+            catch (Exception ex) { Log.Write("读取配置失败: " + ex.Message); }
+
+            if (s.CyclePens == null || s.CyclePens.Length == 0)
+                s.CyclePens = new[] { "笔划橡皮擦", "笔: 红色", "文本笔", "笔: 黑色" };
+            if (s.HoldMs < 150 || s.HoldMs > 1200) s.HoldMs = 400;
+            if (s.ZoomIntervalMs < 100 || s.ZoomIntervalMs > 1000) s.ZoomIntervalMs = 250;
+
+            if (!File.Exists(path)) Save(path, s);   // 首次运行生成默认配置，方便用户查看/编辑
+            return s;
+        }
+
+        public static void Save(string path, Settings s)
+        {
+            try
+            {
+                using (var fs = File.Create(path))
+                    new DataContractJsonSerializer(typeof(Settings)).WriteObject(fs, s);
+            }
+            catch (Exception ex) { Log.Write("保存配置失败: " + ex.Message); }
+        }
+    }
+
+    internal static class AutoStart
+    {
+        private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+        private const string ValueName = "OneNotePenSwitch";
+
+        public static bool IsEnabled()
+        {
+            try { using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(RunKey)) { if (k == null) return false; return k.GetValue(ValueName) != null; } }
+            catch { return false; }
+        }
+
+        public static void SetEnabled(bool on)
+        {
+            try
+            {
+                using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(RunKey, true))
+                {
+                    if (k == null) return;
+                    if (on) k.SetValue(ValueName, "\"" + Application.ExecutablePath + "\"");
+                    else k.DeleteValue(ValueName, false);
+                }
+            }
+            catch (Exception ex) { Log.Write("设置开机启动失败: " + ex.Message); }
+        }
+    }
+}
