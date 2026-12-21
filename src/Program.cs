@@ -58,6 +58,7 @@ namespace OneNotePenSwitch
             Text = "OneNotePenSwitch";
 
             _settings = SettingsStore.Load(_settingsPath);
+            KeyTable.Apply(_settings.Bindings);
             SetupTray();
 
             _tick = new System.Windows.Forms.Timer { Interval = 20 };
@@ -72,7 +73,8 @@ namespace OneNotePenSwitch
             _hook = Native.SetWindowsHookEx(Native.WH_KEYBOARD_LL, _hookProc, Native.GetModuleHandle(null), 0);
             if (_hook == IntPtr.Zero) Log.Write("安装键盘钩子失败, 错误码=" + Marshal.GetLastWin32Error());
             Log.Write("started v3, hook=" + (_hook != IntPtr.Zero) + ", holdMs=" + _settings.HoldMs
-                + ", zoomMs=" + _settings.ZoomIntervalMs + ", cycle=" + string.Join(" / ", _settings.CyclePens));
+                + ", zoomMs=" + _settings.ZoomIntervalMs + ", cycle=" + string.Join(" / ", _settings.CyclePens)
+                + ", keys=" + string.Join(",", _settings.Bindings));
             if (_openSettingsOnStart) BeginInvoke((MethodInvoker)delegate { OpenSettings(); });
         }
 
@@ -218,7 +220,7 @@ namespace OneNotePenSwitch
             else Actions.Run(a);
         }
 
-        private bool Allowed(KeyBinding b, ActionId act)
+        private bool Allowed(BindingTemplate b, ActionId act)
         {
             if (act == b.A && b.AOneNote && !Native.IsOneNoteForeground()) return false;
             return true;
@@ -273,6 +275,11 @@ namespace OneNotePenSwitch
 
         private void SaveSettings()
         {
+            KeyTable.Apply(_settings.Bindings);
+            // 按键分配变化时丢弃进行中的按压/缩放状态, 避免按住旧键时释放错动作
+            if (_zoomKey != 0) StopZoom();
+            if (_ctrlMomentary) { Native.Up(0x11); _ctrlMomentary = false; }
+            _pressTime.Clear(); _holdFired.Clear();
             SettingsStore.Save(_settingsPath, _settings);
             _miAutoStart.Checked = AutoStart.IsEnabled();
         }
@@ -282,6 +289,8 @@ namespace OneNotePenSwitch
             _settings.HoldMs = 400;
             _settings.ZoomIntervalMs = 250;
             _settings.CyclePens = new[] { "笔划橡皮擦", "笔: 红色", "文本笔", "笔: 黑色" };
+            _settings.Bindings = (string[])KeyTable.DefaultIds.Clone();
+            KeyTable.Apply(_settings.Bindings);
             SettingsStore.Save(_settingsPath, _settings);
         }
 

@@ -16,6 +16,8 @@ namespace OneNotePenSwitch
         public static readonly Color Accent = Color.FromArgb(0, 122, 255);        // #007AFF
         public static readonly Color Green = Color.FromArgb(52, 199, 89);         // #34C759
         public static readonly Color TrackOff = Color.FromArgb(233, 233, 235);    // #E9E9EB
+        public static readonly Color CardHover = Color.FromArgb(245, 249, 255);   // 悬停浅蓝灰
+        public static readonly Color AccentBorder = Color.FromArgb(150, 190, 255); // 悬停描边
 
         public static Font F(float size, FontStyle st = FontStyle.Regular)
         {
@@ -41,6 +43,9 @@ namespace OneNotePenSwitch
 
     internal sealed class Card : Panel
     {
+        private bool _hover;
+        public bool Hover { get { return _hover; } set { if (_hover != value) { _hover = value; Invalidate(); } } }
+
         public Card()
         {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
@@ -53,8 +58,8 @@ namespace OneNotePenSwitch
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(Theme.Bg);
             using (var path = Theme.RoundedRect(new RectangleF(0.5f, 0.5f, Width - 1, Height - 1), 12))
-            using (var b = new SolidBrush(Theme.Card))
-            using (var pen = new Pen(Theme.CardBorder))
+            using (var b = new SolidBrush(_hover ? Theme.CardHover : Theme.Card))
+            using (var pen = new Pen(_hover ? Theme.AccentBorder : Theme.CardBorder))
             {
                 g.FillPath(b, path);
                 g.DrawPath(pen, path);

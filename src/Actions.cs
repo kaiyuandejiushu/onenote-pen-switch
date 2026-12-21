@@ -6,36 +6,70 @@ namespace OneNotePenSwitch
     internal enum ActionId { None, Esc, CyclePen, TogglePenMouse, Voice, Undo, Redo, Screenshot, Copy, Paste, ZoomIn, ZoomOut, CtrlDown, CtrlUp }
     internal enum KeyMode { Tap, TapHold, TapHoldRepeat, Momentary }
 
-    internal sealed class KeyBinding
+    // 一个可分配的"功能位"模板: 8 个板键各自绑定一个模板 (settings.json 的 bindings 数组)
+    internal sealed class BindingTemplate
     {
-        public byte Vk;
+        public string Id;        // settings.json 中使用的 id
+        public string Name;      // 选择面板里显示的名字
+        public string Label;     // 键位卡上的文字
+        public string Note;      // 键位卡上的长按说明 (可为空)
+        public string Scope;     // "全局" / "OneNote" / ""
         public KeyMode Mode;
         public ActionId A, B;
-        public bool AOneNote;   // A 动作是否只在 OneNote 生效
+        public bool AOneNote;    // A 动作是否只在 OneNote 生效
 
-        public KeyBinding(byte vk, KeyMode mode, ActionId a, ActionId b = ActionId.None, bool aOneNote = false)
-        { Vk = vk; Mode = mode; A = a; B = b; AOneNote = aOneNote; }
+        public BindingTemplate(string id, string name, string label, string note, string scope, KeyMode mode, ActionId a, ActionId b = ActionId.None, bool aOneNote = false)
+        {
+            Id = id; Name = name; Label = label; Note = note; Scope = scope; Mode = mode; A = a; B = b; AOneNote = aOneNote;
+        }
     }
 
     internal static class KeyTable
     {
-        public static readonly KeyBinding[] All =
+        public const int FirstVk = 0x7C;   // F13
+        public const int KeyCount = 8;     // F13..F20
+        public const string NoneId = "none";
+
+        // 功能位目录 (选择面板的显示顺序)
+        public static readonly BindingTemplate[] Catalog =
         {
-            new KeyBinding(0x7C, KeyMode.Tap, ActionId.Esc),                                             // F13 Esc
-            new KeyBinding(0x7D, KeyMode.Tap, ActionId.CyclePen, ActionId.None, true),                   // F14 循环画笔 (仅 OneNote)
-            new KeyBinding(0x7E, KeyMode.TapHold, ActionId.TogglePenMouse, ActionId.Voice, true),        // F15 笔↔鼠标 / 长按语音
-            new KeyBinding(0x7F, KeyMode.Tap, ActionId.Screenshot),                                      // F16 截图
-            new KeyBinding(0x80, KeyMode.TapHold, ActionId.Undo, ActionId.Redo),                         // F17 撤销 / 重做
-            new KeyBinding(0x81, KeyMode.TapHoldRepeat, ActionId.Copy, ActionId.ZoomIn),                 // F18 复制 / 长按放大
-            new KeyBinding(0x82, KeyMode.TapHoldRepeat, ActionId.Paste, ActionId.ZoomOut),               // F19 粘贴 / 长按缩小
-            new KeyBinding(0x83, KeyMode.Momentary, ActionId.CtrlDown, ActionId.CtrlUp),                 // F20 按住=Ctrl
+            new BindingTemplate("esc",        "Esc",            "Esc",        "",         "全局",   KeyMode.Tap,          ActionId.Esc),
+            new BindingTemplate("cycle",      "循环画笔",       "循环画笔",   "",         "OneNote", KeyMode.Tap,          ActionId.CyclePen,        ActionId.None,   true),
+            new BindingTemplate("penmouse",   "笔 ↔ 鼠标",      "笔 ↔ 鼠标",  "长按语音", "OneNote", KeyMode.TapHold,      ActionId.TogglePenMouse,  ActionId.Voice,  true),
+            new BindingTemplate("undo",       "撤销",           "撤销",       "长按重做", "全局",   KeyMode.TapHold,      ActionId.Undo,            ActionId.Redo),
+            new BindingTemplate("screenshot", "截屏",           "截图",       "",         "全局",   KeyMode.Tap,          ActionId.Screenshot),
+            new BindingTemplate("copy",       "复制",           "复制",       "长按放大", "全局",   KeyMode.TapHoldRepeat, ActionId.Copy,           ActionId.ZoomIn),
+            new BindingTemplate("paste",      "粘贴",           "粘贴",       "长按缩小", "全局",   KeyMode.TapHoldRepeat, ActionId.Paste,          ActionId.ZoomOut),
+            new BindingTemplate("ctrl",       "按住 Ctrl",      "按住 = Ctrl", "",        "全局",   KeyMode.Momentary,    ActionId.CtrlDown,        ActionId.CtrlUp),
+            new BindingTemplate(NoneId,       "无（停用这个键）", "—",         "",         "",       KeyMode.Tap,          ActionId.None),
         };
 
-        public static KeyBinding Get(byte vk)
+        // 默认分配: F13..F20
+        public static readonly string[] DefaultIds = { "esc", "cycle", "penmouse", "screenshot", "undo", "copy", "paste", "ctrl" };
+
+        private static readonly BindingTemplate[] _byVk = new BindingTemplate[256];
+
+        public static BindingTemplate Find(string id)
         {
-            foreach (var b in All) if (b.Vk == vk) return b;
+            if (id == null) return null;
+            foreach (var t in Catalog) if (t.Id == id) return t;
             return null;
         }
+
+        public static bool IsValid(string id) { return Find(id) != null; }
+
+        // 按 settings.Bindings 重建 VK -> 功能位 映射 (钩子回调里 O(1) 查表)
+        public static void Apply(string[] bindings)
+        {
+            for (int i = 0; i < 256; i++) _byVk[i] = null;
+            for (int i = 0; i < KeyCount; i++)
+            {
+                string id = (bindings != null && i < bindings.Length) ? bindings[i] : null;
+                _byVk[FirstVk + i] = Find(id) ?? Find(DefaultIds[i]);
+            }
+        }
+
+        public static BindingTemplate Get(byte vk) { return _byVk[vk]; }
     }
 
     internal static class Actions

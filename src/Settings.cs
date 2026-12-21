@@ -10,10 +10,11 @@ namespace OneNotePenSwitch
     [DataContract]
     internal sealed class Settings
     {
-        [DataMember] public int Version = 3;
+        [DataMember] public int Version = 4;
         [DataMember] public int HoldMs = 400;             // 长按判定阈值 (ms)
         [DataMember] public int ZoomIntervalMs = 250;     // 连续缩放间隔 (ms, 越小越快)
         [DataMember] public string[] CyclePens = { "笔划橡皮擦", "笔: 红色", "文本笔", "笔: 黑色" };
+        [DataMember] public string[] Bindings = (string[])KeyTable.DefaultIds.Clone();   // F13..F20 各自绑定的功能 id
     }
 
     internal static class SettingsStore
@@ -40,6 +41,14 @@ namespace OneNotePenSwitch
                 s.CyclePens = new[] { "笔划橡皮擦", "笔: 红色", "文本笔", "笔: 黑色" };
             if (s.HoldMs < 150 || s.HoldMs > 1200) s.HoldMs = 400;
             if (s.ZoomIntervalMs < 100 || s.ZoomIntervalMs > 1000) s.ZoomIntervalMs = 250;
+
+            // 按键分配: 长度必须为 8, 未知 id 回落默认
+            if (s.Bindings == null || s.Bindings.Length != KeyTable.KeyCount)
+                s.Bindings = (string[])KeyTable.DefaultIds.Clone();
+            else
+                for (int i = 0; i < s.Bindings.Length; i++)
+                    if (!KeyTable.IsValid(s.Bindings[i])) s.Bindings[i] = KeyTable.DefaultIds[i];
+            s.Version = 4;
 
             if (!File.Exists(path)) Save(path, s);   // 首次运行生成默认配置，方便用户查看/编辑
             return s;
