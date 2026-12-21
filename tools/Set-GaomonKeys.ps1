@@ -17,7 +17,7 @@ param(
 )
 
 if ($V3 -and $Names.Count -eq 0) {
-    $Names = @('1 Esc','2 笔循环','3 笔/语音','4 撤销','5 截屏','6 复制','7 粘贴','8 Ctrl')
+    $Names = @('1 Esc','2 笔循环','3 笔/语音','4 截屏','5 撤销','6 复制','7 粘贴','8 Ctrl')
 }
 
 $ErrorActionPreference = 'Stop'

@@ -24,8 +24,8 @@ namespace OneNotePenSwitch
             new KeyBinding(0x7C, KeyMode.Tap, ActionId.Esc),                                             // F13 Esc
             new KeyBinding(0x7D, KeyMode.Tap, ActionId.CyclePen, ActionId.None, true),                   // F14 循环画笔 (仅 OneNote)
             new KeyBinding(0x7E, KeyMode.TapHold, ActionId.TogglePenMouse, ActionId.Voice, true),        // F15 笔↔鼠标 / 长按语音
-            new KeyBinding(0x7F, KeyMode.TapHold, ActionId.Undo, ActionId.Redo),                         // F16 撤销 / 重做
-            new KeyBinding(0x80, KeyMode.Tap, ActionId.Screenshot),                                      // F17 截图
+            new KeyBinding(0x7F, KeyMode.Tap, ActionId.Screenshot),                                      // F16 截图
+            new KeyBinding(0x80, KeyMode.TapHold, ActionId.Undo, ActionId.Redo),                         // F17 撤销 / 重做
             new KeyBinding(0x81, KeyMode.TapHoldRepeat, ActionId.Copy, ActionId.ZoomIn),                 // F18 复制 / 长按放大
             new KeyBinding(0x82, KeyMode.TapHoldRepeat, ActionId.Paste, ActionId.ZoomOut),               // F19 粘贴 / 长按缩小
             new KeyBinding(0x83, KeyMode.Momentary, ActionId.CtrlDown, ActionId.CtrlUp),                 // F20 按住=Ctrl

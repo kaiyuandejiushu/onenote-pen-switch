@@ -88,8 +88,8 @@ namespace OneNotePenSwitch
                 { "F13", "Esc", "", "全局" },
                 { "F14", "循环画笔", "", "OneNote" },
                 { "F15", "笔 ↔ 鼠标", "长按语音", "OneNote" },
-                { "F16", "撤销", "长按重做", "全局" },
-                { "F17", "截图", "", "全局" },
+                { "F16", "截图", "", "全局" },
+                { "F17", "撤销", "长按重做", "全局" },
                 { "F18", "复制", "长按放大", "全局" },
                 { "F19", "粘贴", "长按缩小", "全局" },
                 { "F20", "按住 = Ctrl", "", "全局" },
@@ -137,7 +137,7 @@ namespace OneNotePenSwitch
             reset.Click += delegate { _onReset(); RefreshUi(); };
             Controls.Add(reset);
 
-            var ver = MakeLabel("v3.0.0 · github.com/kaiyuandejiushu/onenote-pen-switch", Theme.F(9f), Theme.TextDim, Theme.Bg);
+            var ver = MakeLabel("v3.0.1 · github.com/kaiyuandejiushu/onenote-pen-switch", Theme.F(9f), Theme.TextDim, Theme.Bg);
             ver.Location = new Point(24, y + 26);
             Controls.Add(ver);
         }
