@@ -1,4 +1,4 @@
-// OneNotePenSwitch v3 - 系统底层 (P/Invoke)
+// OneNotePenSwitch v3 - 系统底层 (P/Invoke): 钩子/注入/窗口/进程名/分层窗口
 using System;
 using System.Diagnostics;
 using System.IO;
@@ -37,6 +37,54 @@ namespace OneNotePenSwitch
         [DllImport("user32.dll")] public static extern void mouse_event(uint dwFlags, uint dx, uint dy, uint dwData, UIntPtr dwExtraInfo);
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr GetModuleHandle(string name);
 
+        // ---- 进程名 (QueryFullProcessImageName, 比 Process.GetProcessById 轻; 前台窗不变时走缓存) ----
+        private const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+        [DllImport("kernel32.dll", SetLastError = true)] private static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern bool QueryFullProcessImageName(IntPtr hProcess, uint flags, StringBuilder sb, ref int size);
+        [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr h);
+
+        private static IntPtr _fgHandle;
+        private static string _fgName;
+
+        public static IntPtr ForegroundWindow() { return GetForegroundWindow(); }
+
+        public static string ForegroundProcessName()
+        {
+            IntPtr h = GetForegroundWindow();
+            if (h == _fgHandle && _fgName != null) return _fgName;
+            string name = QueryProcessName(h);
+            _fgHandle = h; _fgName = name;
+            return name;
+        }
+
+        private static string QueryProcessName(IntPtr h)
+        {
+            try
+            {
+                uint pid; GetWindowThreadProcessId(h, out pid);
+                if (pid == 0) return "";
+                IntPtr hp = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+                if (hp == IntPtr.Zero) return Process.GetProcessById((int)pid).ProcessName;   // 极少数进程打不开时退回旧方式
+                try
+                {
+                    var sb = new StringBuilder(512); int size = sb.Capacity;
+                    if (QueryFullProcessImageName(hp, 0, sb, ref size)) return Path.GetFileNameWithoutExtension(sb.ToString());
+                }
+                finally { CloseHandle(hp); }
+                return "";
+            }
+            catch { return ""; }
+        }
+
+        public static bool IsOneNoteForeground()
+        {
+            string p = ForegroundProcessName();
+            return p.Equals("ONENOTE", StringComparison.OrdinalIgnoreCase)
+                || p.Equals("onenotem", StringComparison.OrdinalIgnoreCase);
+        }
+
+        public static string WindowText(IntPtr h) { var sb = new StringBuilder(512); GetWindowText(h, sb, sb.Capacity); return sb.ToString(); }
+
         // ---- 分层窗口 (拖动时的"浮起胶囊"用: 逐像素 alpha + 阴影) ----
         [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; public POINT(int x, int y) { X = x; Y = y; } }
         [StructLayout(LayoutKind.Sequential)] public struct SIZE { public int cx, cy; public SIZE(int w, int h) { cx = w; cy = h; } }
@@ -57,10 +105,10 @@ namespace OneNotePenSwitch
         [DllImport("gdi32.dll")] public static extern bool DeleteObject(IntPtr obj);
         [DllImport("gdi32.dll")] public static extern bool DeleteDC(IntPtr hdc);
 
+        // ---- 键盘注入 (扫描码必须正确, 否则新版记事本/Chromium 可能不响应 Ctrl+C 这类组合键) ----
         public static void Down(byte vk) { keybd_event(vk, ScanOf(vk), FlagsOf(vk), UIntPtr.Zero); }
         public static void Up(byte vk) { keybd_event(vk, ScanOf(vk), FlagsOf(vk) | KEYEVENTF_KEYUP, UIntPtr.Zero); }
 
-        // 扫描码必须正确, 否则新版记事本/Chromium 可能不响应 Ctrl+C 这类组合键
         private static byte ScanOf(byte vk) { return (byte)(MapVirtualKey(vk, 0) & 0xFF); }
 
         // 方向键/Home/End/Insert/Delete 等需要 EXTENDEDKEY 标志
@@ -73,46 +121,6 @@ namespace OneNotePenSwitch
                     return KEYEVENTF_EXTENDEDKEY;
                 default: return 0;
             }
-        }
-
-        public static IntPtr ForegroundWindow() { return GetForegroundWindow(); }
-
-        public static string ForegroundProcessName()
-        {
-            try
-            {
-                IntPtr h = GetForegroundWindow();
-                uint pid; GetWindowThreadProcessId(h, out pid);
-                if (pid == 0) return "";
-                return Process.GetProcessById((int)pid).ProcessName;
-            }
-            catch { return ""; }
-        }
-
-        public static bool IsOneNoteForeground()
-        {
-            string p = ForegroundProcessName();
-            return p.Equals("ONENOTE", StringComparison.OrdinalIgnoreCase)
-                || p.Equals("onenotem", StringComparison.OrdinalIgnoreCase);
-        }
-
-        public static string WindowText(IntPtr h) { var sb = new StringBuilder(512); GetWindowText(h, sb, sb.Capacity); return sb.ToString(); }
-    }
-
-    internal static class Log
-    {
-        private static string _path;
-        private static readonly object _lock = new object();
-
-        public static void Init(string path)
-        {
-            _path = path;
-            try { if (File.Exists(_path) && new FileInfo(_path).Length > 300 * 1024) File.Delete(_path); } catch { }
-        }
-
-        public static void Write(string msg)
-        {
-            try { lock (_lock) File.AppendAllText(_path, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + "  " + msg + Environment.NewLine, Encoding.UTF8); } catch { }
         }
     }
 }

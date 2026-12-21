@@ -74,6 +74,11 @@ namespace OneNotePenSwitch
 
     internal static class Actions
     {
+        // 组合键的修饰键数组是常量, 静态缓存避免每次按键分配
+        private static readonly byte[] ModWin = { 0x5B };
+        private static readonly byte[] ModCtrl = { 0x11 };
+        private static readonly byte[] ModWinShift = { 0x5B, 0x10 };
+
         private static void SendCombo(byte[] mods, byte key)
         {
             foreach (var m in mods) Native.Down(m);
@@ -93,12 +98,12 @@ namespace OneNotePenSwitch
             switch (a)
             {
                 case ActionId.Esc: SendKey(0x1B); break;
-                case ActionId.Voice: SendCombo(new byte[] { 0x5B }, 0x48); break;            // Win+H
-                case ActionId.Undo: SendCombo(new byte[] { 0x11 }, 0x5A); break;             // Ctrl+Z
-                case ActionId.Redo: SendCombo(new byte[] { 0x11 }, 0x59); break;             // Ctrl+Y
+                case ActionId.Voice: SendCombo(ModWin, 0x48); break;            // Win+H
+                case ActionId.Undo: SendCombo(ModCtrl, 0x5A); break;            // Ctrl+Z
+                case ActionId.Redo: SendCombo(ModCtrl, 0x59); break;            // Ctrl+Y
                 case ActionId.Screenshot: Screenshot(); break;
-                case ActionId.Copy: SendCombo(new byte[] { 0x11 }, 0x43); break;             // Ctrl+C
-                case ActionId.Paste: SendCombo(new byte[] { 0x11 }, 0x56); break;            // Ctrl+V
+                case ActionId.Copy: SendCombo(ModCtrl, 0x43); break;            // Ctrl+C
+                case ActionId.Paste: SendCombo(ModCtrl, 0x56); break;           // Ctrl+V
                 case ActionId.CtrlDown: Native.Down(0x11); break;
                 case ActionId.CtrlUp: Native.Up(0x11); break;
                 // CyclePen / TogglePenMouse 由 Engine 调用(需要 settings.CyclePens)
@@ -115,7 +120,7 @@ namespace OneNotePenSwitch
                 || proc.Equals("ScreenClippingHost", StringComparison.OrdinalIgnoreCase)
                 || proc.Equals("SnippingTool", StringComparison.OrdinalIgnoreCase);
             if (open) { SendKey(0x1B); Log.Write("截屏界面已打开, 发送 Esc 取消"); }
-            else { SendCombo(new byte[] { 0x5B, 0x10 }, 0x53); Log.Write("发送 Win+Shift+S 截屏"); }
+            else { SendCombo(ModWinShift, 0x53); Log.Write("发送 Win+Shift+S 截屏"); }
         }
     }
 }

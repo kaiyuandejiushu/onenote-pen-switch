@@ -1,9 +1,7 @@
-// OneNotePenSwitch v3 - 苹果风设置窗口 (自绘 WinForms)
+// OneNotePenSwitch v3 - 苹果风设置窗口 (只负责窗体布局与点按/拖动手势, 各控件见 KeyCard/CycleChip/DragGhost/KeyPicker)
 using System;
 using System.Collections.Generic;
 using System.Drawing;
-using System.Drawing.Drawing2D;
-using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
@@ -57,11 +55,17 @@ namespace OneNotePenSwitch
 
             MouseDown += delegate(object s, MouseEventArgs e)
             {
-                if (e.Button == MouseButtons.Left) { ReleaseCapture(); SendMessage(Handle, 0xA1, (IntPtr)2, IntPtr.Zero); }
+                if (e.Button == MouseButtons.Left) DragWindow();
             };
             KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Escape) Close(); };
 
             BuildUi();
+        }
+
+        private void DragWindow()
+        {
+            ReleaseCapture();
+            SendMessage(Handle, 0xA1, (IntPtr)2, IntPtr.Zero);
         }
 
         private Label MakeLabel(string text, Font f, Color fg, Color bg)
@@ -73,7 +77,7 @@ namespace OneNotePenSwitch
         {
             c.MouseDown += delegate(object s, MouseEventArgs e)
             {
-                if (e.Button == MouseButtons.Left) { ReleaseCapture(); SendMessage(Handle, 0xA1, (IntPtr)2, IntPtr.Zero); }
+                if (e.Button == MouseButtons.Left) DragWindow();
             };
         }
 
@@ -146,7 +150,7 @@ namespace OneNotePenSwitch
             reset.Click += delegate { _onReset(); RefreshUi(); };
             Controls.Add(reset);
 
-            var ver = MakeLabel("v3.2.0 · github.com/kaiyuandejiushu/onenote-pen-switch", Theme.F(9f), Theme.TextDim, Theme.Bg);
+            var ver = MakeLabel("v" + AppInfo.Version + " · " + AppInfo.RepoUrl, Theme.F(9f), Theme.TextDim, Theme.Bg);
             ver.Location = new Point(24, y + 26);
             Controls.Add(ver);
         }
@@ -284,7 +288,7 @@ namespace OneNotePenSwitch
                 {
                     if (IsDisposed) return;
                     if (kind == KindKey) AssignKey(to, _settings.Bindings[index]);          // 自动对调
-                    else { SwapCycle(index, to); }
+                    else SwapCycle(index, to);
                 });
             }
             else if (kind == KindKey)
@@ -414,373 +418,6 @@ namespace OneNotePenSwitch
             _autoStartToggle.Checked = AutoStart.IsEnabled();
             RenderKeyCards();
             RenderCycle();
-        }
-    }
-
-    // 键位卡片: 键帽 F13 固定, 右侧功能胶囊可点按(选择面板) / 按住拖动(互换)
-    internal sealed class KeyCard : Control
-    {
-        public const int ChipX = 64, ChipY = 6, ChipW = 252, ChipH = 46;
-
-        public readonly int Index;
-        public readonly BindingTemplate Template;
-        private bool _hover, _dragSource, _dropTarget;
-
-        public bool DragSource { get { return _dragSource; } set { if (_dragSource != value) { _dragSource = value; Invalidate(); } } }
-        public bool DropTarget { get { return _dropTarget; } set { if (_dropTarget != value) { _dropTarget = value; Invalidate(); } } }
-
-        public KeyCard(int index, BindingTemplate t)
-        {
-            Index = index; Template = t;
-            Text = "F" + (13 + index) + " " + t.Name;   // 供 UI Automation / 读屏识别
-            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-            Cursor = Cursors.Hand;
-            MouseEnter += delegate { _hover = true; Invalidate(); };
-            MouseLeave += delegate { _hover = false; Invalidate(); };
-        }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            var g = e.Graphics;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(Theme.Bg);
-
-            // 卡片: 永远白底细灰边; 拖动落点才加蓝框
-            using (var p = Theme.RoundedRect(new RectangleF(0.5f, 0.5f, Width - 1, Height - 1), 12))
-            using (var b = new SolidBrush(Theme.Card))
-            using (var pen = new Pen(Theme.CardBorder)) { g.FillPath(b, p); g.DrawPath(pen, p); }
-            if (_dropTarget)
-            {
-                using (var p = Theme.RoundedRect(new RectangleF(1.5f, 1.5f, Width - 3, Height - 3), 11))
-                using (var pen = new Pen(Theme.Accent, 2f)) g.DrawPath(pen, p);
-            }
-
-            // 键帽 (固定不动)
-            using (var p = Theme.RoundedRect(new RectangleF(13.5f, 16.5f, 43, 25), 6))
-            using (var b = new SolidBrush(Theme.KeyCapFill))
-            using (var pen = new Pen(Theme.KeyCapBorder)) { g.FillPath(b, p); g.DrawPath(pen, p); }
-            TextRenderer.DrawText(g, "F" + (13 + Index), Theme.F(10.5f, FontStyle.Bold), new Rectangle(14, 17, 42, 24),
-                _dragSource ? Theme.TextFaint : Theme.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-
-            // 功能胶囊: 悬停只出浅灰底, 不整卡变色
-            var chip = new RectangleF(ChipX, ChipY, ChipW, ChipH);
-            if (_dragSource)
-            {
-                using (var p = Theme.RoundedRect(chip, 10))
-                using (var b = new SolidBrush(Theme.SlotFill))
-                using (var pen = new Pen(Theme.SlotBorder)) { g.FillPath(b, p); g.DrawPath(pen, p); }
-                return;
-            }
-            if (_dropTarget)
-            {
-                using (var p = Theme.RoundedRect(chip, 10))
-                using (var b = new SolidBrush(Theme.DropFill)) g.FillPath(b, p);
-            }
-            else if (_hover)
-            {
-                using (var p = Theme.RoundedRect(chip, 10))
-                using (var b = new SolidBrush(Theme.HoverFill)) g.FillPath(b, p);
-            }
-
-            DrawChipText(g, chip, Template, _hover ? Theme.Accent : Theme.ChevRest, true);
-        }
-
-        // 胶囊里的文字 (卡片与拖动浮起块共用)
-        public static void DrawChipText(Graphics g, RectangleF chip, BindingTemplate t, Color chevron, bool showChevron)
-        {
-            bool none = t.Id == KeyTable.NoneId;
-            var nameFont = Theme.F(11f, FontStyle.Bold);
-            int nx = (int)chip.X + 12;
-            var ns = TextRenderer.MeasureText(g, t.Label, nameFont, new Size(1000, 100), TextFormatFlags.NoPadding);
-            TextRenderer.DrawText(g, t.Label, nameFont, new Rectangle(nx, (int)chip.Y, 220, (int)chip.Height), none ? Theme.TextDim : Theme.Text,
-                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
-            if (!string.IsNullOrEmpty(t.Note))
-            {
-                TextRenderer.DrawText(g, "· " + t.Note, Theme.F(10f), new Rectangle(nx + ns.Width + 8, (int)chip.Y, 150, (int)chip.Height), Theme.TextDim,
-                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
-            }
-            if (!string.IsNullOrEmpty(t.Scope))
-            {
-                TextRenderer.DrawText(g, t.Scope, Theme.F(9f), new Rectangle((int)chip.Right - 97, (int)chip.Y, 60, (int)chip.Height),
-                    t.Scope == "OneNote" ? Theme.Accent : Theme.TextDim,
-                    TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
-            }
-            if (showChevron)
-            {
-                TextRenderer.DrawText(g, "›", Theme.F(14f), new Rectangle((int)chip.Right - 24, (int)chip.Y, 24, (int)chip.Height), chevron,
-                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
-            }
-        }
-    }
-
-    // 循环画笔胶囊: 点箭头与相邻互换 / 按住拖动与任意胶囊互换
-    internal sealed class CycleChip : Control
-    {
-        public const int ChipW = 148, ChipH = 46;
-        public const int ArrowL = 90, ArrowR = 118;   // 左/右箭头热区起点
-
-        public readonly int Index;
-        public readonly string Label;
-        private bool _hover, _dragSource, _dropTarget;
-
-        public bool DragSource { get { return _dragSource; } set { if (_dragSource != value) { _dragSource = value; Invalidate(); } } }
-        public bool DropTarget { get { return _dropTarget; } set { if (_dropTarget != value) { _dropTarget = value; Invalidate(); } } }
-
-        public CycleChip(int index, string label)
-        {
-            Index = index; Label = label; Text = label;
-            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-            Cursor = Cursors.Hand;
-            MouseEnter += delegate { _hover = true; Invalidate(); };
-            MouseLeave += delegate { _hover = false; Invalidate(); };
-        }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            var g = e.Graphics;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(Theme.Bg);
-
-            if (_dropTarget)
-            {
-                using (var p = Theme.RoundedRect(new RectangleF(0, 0, Width, Height), 12))
-                using (var b = new SolidBrush(Theme.DropFill)) g.FillPath(b, p);
-                using (var p = Theme.RoundedRect(new RectangleF(1.5f, 1.5f, Width - 3, Height - 3), 11))
-                using (var pen = new Pen(Theme.Accent, 2f)) g.DrawPath(pen, p);
-            }
-            else if (_dragSource)
-            {
-                using (var p = Theme.RoundedRect(new RectangleF(0.5f, 0.5f, Width - 1, Height - 1), 12))
-                using (var b = new SolidBrush(Theme.SlotFill))
-                using (var pen = new Pen(Theme.SlotBorder)) { g.FillPath(b, p); g.DrawPath(pen, p); }
-            }
-            else
-            {
-                using (var p = Theme.RoundedRect(new RectangleF(0.5f, 0.5f, Width - 1, Height - 1), 12))
-                using (var b = new SolidBrush(Theme.Card))
-                using (var pen = new Pen(Theme.CardBorder)) { g.FillPath(b, p); g.DrawPath(pen, p); }
-            }
-            if (_dragSource) return;
-            DrawChipText(g, new RectangleF(0, 0, Width, Height), Label, _hover, true);
-        }
-
-        public static void DrawChipText(Graphics g, RectangleF rect, string label, bool hover, bool arrows)
-        {
-            TextRenderer.DrawText(g, label, Theme.F(11f), new Rectangle((int)rect.X + 12, (int)rect.Y, 76, (int)rect.Height), Theme.Text,
-                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
-            if (!arrows) return;
-            Color c = hover ? Theme.Accent : Theme.TextDim;
-            TextRenderer.DrawText(g, "‹", Theme.F(13f), new Rectangle((int)rect.X + ArrowL, (int)rect.Y, 28, (int)rect.Height), c, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-            TextRenderer.DrawText(g, "›", Theme.F(13f), new Rectangle((int)rect.X + ArrowR, (int)rect.Y, 28, (int)rect.Height), c, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-        }
-    }
-
-    // 拖动时跟随光标的"浮起胶囊" (分层窗口: 逐像素 alpha, 圆角 + 阴影, 不抢焦点/不拦截鼠标)
-    internal sealed class DragGhost : Form
-    {
-        private const int ShadowPad = 14;   // 位图四周留白 (阴影)
-        private const int ChipY = 12;    // 胶囊在位图中的 y
-        private IntPtr _memDc, _dib, _oldDib;
-        private int _w, _h;
-
-        private DragGhost(Bitmap bmp)
-        {
-            _w = bmp.Width; _h = bmp.Height;
-            FormBorderStyle = FormBorderStyle.None;
-            ShowInTaskbar = false;
-            StartPosition = FormStartPosition.Manual;
-            TopMost = true;
-            Size = bmp.Size;
-            Location = new Point(-3000, -3000);
-
-            // 建 32bpp 顶向下 DIB, 把预乘 alpha 的像素整块拷进去, 供 UpdateLayeredWindow 使用
-            _memDc = Native.CreateCompatibleDC(IntPtr.Zero);
-            var bi = new Native.BITMAPINFOHEADER { biSize = 40, biWidth = _w, biHeight = -_h, biPlanes = 1, biBitCount = 32, biCompression = 0 };
-            IntPtr bits;
-            _dib = Native.CreateDIBSection(IntPtr.Zero, ref bi, 0, out bits, IntPtr.Zero, 0);
-            _oldDib = Native.SelectObject(_memDc, _dib);
-            var bd = bmp.LockBits(new Rectangle(0, 0, _w, _h), ImageLockMode.ReadOnly, PixelFormat.Format32bppPArgb);
-            var row = new byte[_w * 4];
-            for (int y = 0; y < _h; y++)
-            {
-                Marshal.Copy(new IntPtr(bd.Scan0.ToInt64() + (long)y * bd.Stride), row, 0, row.Length);
-                Marshal.Copy(row, 0, new IntPtr(bits.ToInt64() + (long)y * row.Length), row.Length);
-            }
-            bmp.UnlockBits(bd);
-            bmp.Dispose();
-        }
-
-        protected override void Dispose(bool disposing)
-        {
-            if (disposing && _memDc != IntPtr.Zero)
-            {
-                Native.SelectObject(_memDc, _oldDib);
-                Native.DeleteObject(_dib);
-                Native.DeleteDC(_memDc);
-                _memDc = IntPtr.Zero;
-            }
-            base.Dispose(disposing);
-        }
-
-        protected override CreateParams CreateParams
-        {
-            get
-            {
-                var cp = base.CreateParams;
-                cp.Style = unchecked((int)0x80000000);   // WS_POPUP
-                cp.ExStyle |= 0x00000080 | 0x08000000 | 0x00000020 | 0x00080000;   // TOOLWINDOW | NOACTIVATE | TRANSPARENT | LAYERED
-                return cp;
-            }
-        }
-
-        protected override bool ShowWithoutActivation { get { return true; } }
-        protected override void OnPaintBackground(PaintEventArgs e) { }
-        protected override void OnPaint(PaintEventArgs e) { }
-
-        public static DragGhost ForKey(BindingTemplate t)
-        {
-            var bmp = NewBitmap(KeyCard.ChipW, KeyCard.ChipH);
-            using (var g = Graphics.FromImage(bmp))
-            {
-                g.SmoothingMode = SmoothingMode.AntiAlias;
-                DrawShadow(g, KeyCard.ChipW, KeyCard.ChipH);
-                DrawChip(g, KeyCard.ChipW, KeyCard.ChipH);
-                KeyCard.DrawChipText(g, new RectangleF(ShadowPad, ChipY, KeyCard.ChipW, KeyCard.ChipH), t, Theme.ChevRest, false);
-            }
-            return new DragGhost(bmp);
-        }
-
-        public static DragGhost ForCycle(string label)
-        {
-            var bmp = NewBitmap(CycleChip.ChipW, CycleChip.ChipH);
-            using (var g = Graphics.FromImage(bmp))
-            {
-                g.SmoothingMode = SmoothingMode.AntiAlias;
-                DrawShadow(g, CycleChip.ChipW, CycleChip.ChipH);
-                DrawChip(g, CycleChip.ChipW, CycleChip.ChipH);
-                CycleChip.DrawChipText(g, new RectangleF(ShadowPad, ChipY, CycleChip.ChipW, CycleChip.ChipH), label, false, true);
-            }
-            return new DragGhost(bmp);
-        }
-
-        private static Bitmap NewBitmap(int w, int h)
-        {
-            return new Bitmap(w + ShadowPad * 2, h + ChipY + ShadowPad, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
-        }
-
-        private static void DrawShadow(Graphics g, int w, int h)
-        {
-            for (int i = 7; i >= 0; i--)
-            {
-                int a = i < 2 ? 22 : (i < 4 ? 14 : 8);
-                using (var p = Theme.RoundedRect(new RectangleF(ShadowPad - i, ChipY - i + 3, w + 2 * i, h + 2 * i), 10 + i))
-                using (var b = new SolidBrush(Color.FromArgb(a, 0, 0, 0))) g.FillPath(b, p);
-            }
-        }
-
-        private static void DrawChip(Graphics g, int w, int h)
-        {
-            using (var p = Theme.RoundedRect(new RectangleF(ShadowPad, ChipY, w, h), 10))
-            using (var b = new SolidBrush(Color.White))
-            using (var pen = new Pen(Theme.GhostBorder)) { g.FillPath(b, p); g.DrawPath(pen, p); }
-        }
-
-        // 让胶囊左上角对准 cursor - grab
-        public void ShowAt(Point cursor, Point grab)
-        {
-            int x = cursor.X - grab.X - ShadowPad;
-            int y = cursor.Y - grab.Y - ChipY;
-            if (!Visible) Show();
-            var dst = new Native.POINT(x, y);
-            var size = new Native.SIZE(_w, _h);
-            var src = new Native.POINT(0, 0);
-            var blend = new Native.BLENDFUNCTION { BlendOp = 0, BlendFlags = 0, SourceConstantAlpha = 255, AlphaFormat = 1 };
-            Native.UpdateLayeredWindow(Handle, IntPtr.Zero, ref dst, ref size, _memDc, ref src, 0, ref blend, 2);
-        }
-    }
-
-    // 功能选择面板
-    internal sealed class KeyPickerForm : Form
-    {
-        private bool _activated;
-
-        public KeyPickerForm(string keyName, string current, Action<string> onPick)
-        {
-            FormBorderStyle = FormBorderStyle.None;
-            StartPosition = FormStartPosition.Manual;
-            ShowInTaskbar = false;
-            BackColor = Color.White;
-            ClientSize = new Size(300, 44 + KeyTable.Catalog.Length * 38 + 10);
-            KeyPreview = true;
-            Region = new Region(Theme.RoundedRect(new RectangleF(0, 0, Width, Height), 12));
-
-            var head = new Label
-            {
-                Text = "更换 " + keyName + " 的功能", Font = Theme.F(10f, FontStyle.Bold),
-                ForeColor = Theme.TextDim, BackColor = Color.White, AutoSize = true, Location = new Point(16, 13)
-            };
-            Controls.Add(head);
-
-            int y = 44;
-            foreach (var t in KeyTable.Catalog)
-            {
-                string id = t.Id;
-                var row = new PickerRow(t.Name, t.Id == current) { Bounds = new Rectangle(8, y, ClientSize.Width - 16, 36) };
-                row.Click += delegate { onPick(id); Close(); };
-                Controls.Add(row);
-                y += 38;
-            }
-
-            Activated += delegate { _activated = true; };
-            Deactivate += delegate { if (_activated) Close(); };
-            KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Escape) Close(); };
-            Paint += delegate(object s, PaintEventArgs e)
-            {
-                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                using (var pen = new Pen(Theme.CardBorder))
-                using (var path = Theme.RoundedRect(new RectangleF(0.5f, 0.5f, Width - 1, Height - 1), 12))
-                    e.Graphics.DrawPath(pen, path);
-            };
-        }
-    }
-
-    // 选择面板里的一行 (悬停高亮 + 选中对勾)
-    internal sealed class PickerRow : Control
-    {
-        private readonly string _text;
-        private readonly bool _checked;
-        private bool _hover;
-
-        public PickerRow(string text, bool isChecked)
-        {
-            _text = text; _checked = isChecked;
-            Text = text;   // 供 UI Automation / 读屏识别
-            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-            Cursor = Cursors.Hand;
-            MouseEnter += delegate { _hover = true; Invalidate(); };
-            MouseLeave += delegate { _hover = false; Invalidate(); };
-        }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            var g = e.Graphics;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(Color.White);
-            if (_hover)
-            {
-                using (var p = Theme.RoundedRect(new RectangleF(0, 0, Width, Height), 8))
-                using (var b = new SolidBrush(Color.FromArgb(240, 246, 255))) g.FillPath(b, p);
-            }
-            TextRenderer.DrawText(g, _text, Theme.F(11f), new Rectangle(10, 0, Width - 44, Height), Theme.Text,
-                TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
-            if (_checked)
-            {
-                using (var pen = new Pen(Theme.Accent, 2f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
-                {
-                    int cx = Width - 24, cy = Height / 2;
-                    g.DrawLines(pen, new[] { new PointF(cx - 4, cy), new PointF(cx - 1, cy + 4), new PointF(cx + 6, cy - 5) });
-                }
-            }
         }
     }
 }

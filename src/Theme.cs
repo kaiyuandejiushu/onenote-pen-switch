@@ -1,8 +1,8 @@
-// OneNotePenSwitch v3 - 主题与自绘控件 (苹果风)
+// OneNotePenSwitch v3 - 主题: 颜色 + 字体/画刷/画笔缓存 + 圆角路径
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
-using System.Windows.Forms;
 
 namespace OneNotePenSwitch
 {
@@ -25,11 +25,49 @@ namespace OneNotePenSwitch
         public static readonly Color TextFaint = Color.FromArgb(198, 198, 204);   // #C6C6CC 拖动中的标题
         public static readonly Color ChevRest = Color.FromArgb(176, 176, 184);    // #B0B0B8 静止状态箭头
         public static readonly Color GhostBorder = Color.FromArgb(210, 210, 216); // #D2D2D8 浮起胶囊描边
+        public static readonly Color RowHover = Color.FromArgb(240, 246, 255);    // 选择面板悬停行
+
+        // 字体/画刷/画笔是 GDI 资源, 控件释放不会释放它们; 全部按参数缓存复用, 避免每次绘制新建
+        private static readonly Dictionary<int, Font> _fonts = new Dictionary<int, Font>();
+        private static readonly Dictionary<int, SolidBrush> _brushes = new Dictionary<int, SolidBrush>();
+        private static readonly Dictionary<int, Pen> _pens = new Dictionary<int, Pen>();
+        private static readonly string _family = PickFamily();
+
+        private static string PickFamily()
+        {
+            try { using (var f = new Font("Segoe UI", 9f)) { } return "Segoe UI"; }
+            catch { return "Microsoft YaHei UI"; }
+        }
 
         public static Font F(float size, FontStyle st = FontStyle.Regular)
         {
-            try { return new Font("Segoe UI", size, st); }
-            catch { return new Font("Microsoft YaHei UI", size, st); }
+            int key = ((int)Math.Round(size * 100f) << 8) | (int)st;
+            Font f;
+            if (_fonts.TryGetValue(key, out f)) return f;
+            f = new Font(_family, size, st);
+            _fonts[key] = f;
+            return f;
+        }
+
+        public static SolidBrush B(Color c)
+        {
+            int key = c.ToArgb();
+            SolidBrush b;
+            if (_brushes.TryGetValue(key, out b)) return b;
+            b = new SolidBrush(c);
+            _brushes[key] = b;
+            return b;
+        }
+
+        // 统一圆头圆角, 线条边缘更柔和; 调用方不得 Dispose 返回的 Pen
+        public static Pen P(Color c, float width = 1f)
+        {
+            int key = (c.ToArgb() << 8) | (int)Math.Round(width * 10f);
+            Pen p;
+            if (_pens.TryGetValue(key, out p)) return p;
+            p = new Pen(c, width) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+            _pens[key] = p;
+            return p;
         }
 
         public static GraphicsPath RoundedRect(RectangleF r, float radius)
@@ -45,111 +83,6 @@ namespace OneNotePenSwitch
             p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
             p.CloseFigure();
             return p;
-        }
-    }
-
-    internal sealed class ToggleSwitch : Control
-    {
-        private bool _on;
-        public event EventHandler CheckedChanged;
-
-        public bool Checked { get { return _on; } set { if (_on != value) { _on = value; Invalidate(); } } }
-
-        public ToggleSwitch()
-        {
-            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-            Size = new Size(46, 28);
-            Cursor = Cursors.Hand;
-        }
-
-        protected override void OnClick(EventArgs e)
-        {
-            _on = !_on; Invalidate();
-            base.OnClick(e);
-            if (CheckedChanged != null) CheckedChanged(this, EventArgs.Empty);
-        }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
-            using (var p = Theme.RoundedRect(new RectangleF(0, 0, Width, Height), Height / 2f))
-            using (var b = new SolidBrush(_on ? Theme.Green : Theme.TrackOff))
-                g.FillPath(b, p);
-            int d = Height - 6;
-            int x = _on ? Width - d - 3 : 3;
-            using (var b = new SolidBrush(Color.White))
-                g.FillEllipse(b, x, 3, d, d);
-        }
-    }
-
-    internal sealed class Slider : Control
-    {
-        private int _min = 150, _max = 1000, _value = 400;
-        private bool _drag;
-        public event EventHandler ValueChanged;
-
-        public int Value { get { return _value; } set { _value = Clamp(value); Invalidate(); } }
-
-        public Slider()
-        {
-            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-            Cursor = Cursors.Hand;
-            Height = 28;
-        }
-
-        public void SetRange(int min, int max) { _min = min; _max = max; _value = Clamp(_value); }
-        private int Clamp(int v) { return v < _min ? _min : (v > _max ? _max : v); }
-
-        protected override void OnMouseDown(MouseEventArgs e) { if (e.Button == MouseButtons.Left) { _drag = true; SetFromX(e.X); } }
-        protected override void OnMouseMove(MouseEventArgs e) { if (_drag) SetFromX(e.X); }
-        protected override void OnMouseUp(MouseEventArgs e) { _drag = false; }
-
-        private void SetFromX(int x)
-        {
-            int half = Height / 2;
-            double t = (double)(x - half) / Math.Max(1, Width - Height);
-            if (t < 0) t = 0; if (t > 1) t = 1;
-            int v = _min + (int)Math.Round(t * (_max - _min));
-            if (v != _value) { _value = v; Invalidate(); if (ValueChanged != null) ValueChanged(this, EventArgs.Empty); }
-        }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
-            int h = 6, y = (Height - h) / 2;
-            using (var p = Theme.RoundedRect(new RectangleF(0, y, Width, h), h / 2f))
-            using (var b = new SolidBrush(Theme.TrackOff)) g.FillPath(b, p);
-            double t = (double)(_value - _min) / (_max - _min);
-            int half = Height / 2;
-            int cx = half + (int)(t * (Width - Height));
-            using (var p = Theme.RoundedRect(new RectangleF(0, y, cx, h), h / 2f))
-            using (var b = new SolidBrush(Theme.Accent)) g.FillPath(b, p);
-            using (var b = new SolidBrush(Color.White))
-            using (var pen = new Pen(Theme.CardBorder))
-            {
-                g.FillEllipse(b, cx - half, 0, Height, Height);
-                g.DrawEllipse(pen, cx - half, 0, Height, Height);
-            }
-        }
-    }
-
-    internal sealed class FlatButton : Control
-    {
-        private readonly Color _bg;
-        public FlatButton(string text, Color bg)
-        {
-            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-            Text = text; _bg = bg; ForeColor = Color.White; Cursor = Cursors.Hand;
-            Font = Theme.F(11f);
-            Size = new Size(120, 34);
-        }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
-            using (var p = Theme.RoundedRect(new RectangleF(0, 0, Width, Height), 8))
-            using (var b = new SolidBrush(_bg)) g.FillPath(b, p);
-            TextRenderer.DrawText(g, Text, Font, ClientRectangle, ForeColor, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
         }
     }
 }

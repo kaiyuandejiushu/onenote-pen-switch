@@ -1,9 +1,7 @@
-// OneNotePenSwitch v3 - 入口 + 后台引擎 (钩子/路由/托盘)
+// OneNotePenSwitch v3 - 后台引擎: 键盘钩子 + 按键路由 + 托盘菜单
 using System;
 using System.Collections.Generic;
 using System.Drawing;
-using System.Drawing.Drawing2D;
-using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
@@ -16,7 +14,6 @@ namespace OneNotePenSwitch
 
         private readonly string _exeDir;
         private readonly string _settingsPath;
-        private readonly string _logPath;
         private Settings _settings;
 
         private IntPtr _hook = IntPtr.Zero;
@@ -30,7 +27,10 @@ namespace OneNotePenSwitch
         private Icon _trayIcon;
         private ToolStripMenuItem _miPause;
         private ToolStripMenuItem _miAutoStart;
+
+        // 20ms 定时器按需启停: 只有"按住可长按的键"或"正在缩放"时才运行, 空闲时不占 CPU
         private System.Windows.Forms.Timer _tick;
+        private bool _ticking;
 
         private SettingsWindow _win;
         private bool _paused;
@@ -44,10 +44,9 @@ namespace OneNotePenSwitch
         {
             _openSettingsOnStart = openSettings;
 
-            _exeDir = Path.GetDirectoryName(Application.ExecutablePath);
+            _exeDir = System.IO.Path.GetDirectoryName(Application.ExecutablePath);
             _settingsPath = SettingsStore.PathFor(_exeDir);
-            _logPath = Path.Combine(_exeDir, "log.txt");
-            Log.Init(_logPath);
+            Log.Init(System.IO.Path.Combine(_exeDir, "log.txt"));
 
             ShowInTaskbar = false;
             FormBorderStyle = FormBorderStyle.None;
@@ -63,7 +62,6 @@ namespace OneNotePenSwitch
 
             _tick = new System.Windows.Forms.Timer { Interval = 20 };
             _tick.Tick += OnTick;
-            _tick.Start();
         }
 
         protected override void OnHandleCreated(EventArgs e)
@@ -136,6 +134,7 @@ namespace OneNotePenSwitch
                 case KeyMode.TapHoldRepeat:
                     _pressTime[vk] = DateTime.UtcNow;
                     _holdFired.Remove(vk);
+                    EnsureTick();
                     return;
             }
         }
@@ -178,10 +177,11 @@ namespace OneNotePenSwitch
 
         private void OnTick(object sender, EventArgs e)
         {
-            if (_paused) { if (_zoomKey != 0) StopZoom(); return; }
+            if (_paused) { if (_zoomKey != 0) StopZoom(); StopTickIfIdle(); return; }
             DateTime now = DateTime.UtcNow;
 
-            foreach (var kv in new List<KeyValuePair<int, DateTime>>(_pressTime))
+            // 不修改 _pressTime 本身, 直接遍历即可 (无需每 tick 复制一份 List)
+            foreach (var kv in _pressTime)
             {
                 int vk = kv.Key;
                 var b = KeyTable.Get((byte)vk);
@@ -205,6 +205,21 @@ namespace OneNotePenSwitch
                 Actions.Wheel(_zoomUp);
                 _lastZoom = now;
             }
+            StopTickIfIdle();
+        }
+
+        // ---- 定时器按需启停 ----
+        private void EnsureTick()
+        {
+            if (_ticking) return;
+            _ticking = true;
+            _tick.Start();
+        }
+
+        private void StopTickIfIdle()
+        {
+            if (!_ticking) return;
+            if (_pressTime.Count == 0 && _zoomKey == 0) { _ticking = false; _tick.Stop(); }
         }
 
         private void StopZoom()
@@ -213,6 +228,7 @@ namespace OneNotePenSwitch
             Native.Up(0x11);
             _zoomKey = 0;
             Log.Write("缩放结束");
+            StopTickIfIdle();
         }
 
         private void Run(ActionId a)
@@ -234,7 +250,12 @@ namespace OneNotePenSwitch
             return _pressTime.TryGetValue(vk, out t) ? (int)(DateTime.UtcNow - t).TotalMilliseconds : 0;
         }
 
-        private void Cleanup(int vk) { _pressTime.Remove(vk); _holdFired.Remove(vk); }
+        private void Cleanup(int vk)
+        {
+            _pressTime.Remove(vk);
+            _holdFired.Remove(vk);
+            StopTickIfIdle();
+        }
 
         private static string Fx(int vk) { return "F" + (13 + (vk - 0x7C)); }
 
@@ -282,16 +303,14 @@ namespace OneNotePenSwitch
             if (_zoomKey != 0) StopZoom();
             if (_ctrlMomentary) { Native.Up(0x11); _ctrlMomentary = false; }
             _pressTime.Clear(); _holdFired.Clear();
+            StopTickIfIdle();
             SettingsStore.Save(_settingsPath, _settings);
             _miAutoStart.Checked = AutoStart.IsEnabled();
         }
 
         private void ResetSettings()
         {
-            _settings.HoldMs = 400;
-            _settings.ZoomIntervalMs = 250;
-            _settings.CyclePens = new[] { "笔划橡皮擦", "笔: 红色", "文本笔", "笔: 黑色" };
-            _settings.Bindings = (string[])KeyTable.DefaultIds.Clone();
+            _settings.ResetDefaults();
             KeyTable.Apply(_settings.Bindings);
             SettingsStore.Save(_settingsPath, _settings);
         }
@@ -301,12 +320,11 @@ namespace OneNotePenSwitch
             using (var bmp = new Bitmap(32, 32))
             using (var g = Graphics.FromImage(bmp))
             {
-                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
                 using (var p = Theme.RoundedRect(new RectangleF(1, 1, 30, 30), 8))
-                using (var b = new SolidBrush(Theme.Accent)) g.FillPath(b, p);
-                using (var pen = new Pen(Color.White, 4) { StartCap = LineCap.Round, EndCap = LineCap.Round })
-                    g.DrawLine(pen, 11, 21, 21, 11);
-                using (var b = new SolidBrush(Color.White)) g.FillEllipse(b, 21, 8, 5, 5);
+                    g.FillPath(Theme.B(Theme.Accent), p);
+                g.DrawLine(Theme.P(Color.White, 4f), 11, 21, 21, 11);
+                g.FillEllipse(Theme.B(Color.White), 21, 8, 5, 5);
                 IntPtr h = bmp.GetHicon();
                 try { return (Icon)Icon.FromHandle(h).Clone(); }
                 finally { DestroyIcon(h); }
@@ -323,34 +341,8 @@ namespace OneNotePenSwitch
             try { _tray.Visible = false; _tray.Dispose(); } catch { }
             try { if (_trayIcon != null) _trayIcon.Dispose(); } catch { }
             Log.Write("退出");
+            Log.Close();
             Application.Exit();
-        }
-    }
-
-    internal static class Program
-    {
-        [STAThread]
-        private static void Main(string[] args)
-        {
-            try { Environment.CurrentDirectory = Path.GetDirectoryName(Application.ExecutablePath); } catch { }
-            Application.EnableVisualStyles();
-            Application.SetCompatibleTextRenderingDefault(false);
-
-            string testAction = null;
-            bool openSettings = false;
-            for (int i = 0; i < args.Length; i++)
-            {
-                if (args[i].Equals("--settings", StringComparison.OrdinalIgnoreCase)) openSettings = true;
-                else if (args[i].Equals("--test", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length) testAction = args[i + 1];
-            }
-            if (testAction != null) { SelfTest.Run(testAction); return; }
-
-            bool created;
-            using (var mutex = new Mutex(true, "OneNotePenSwitch.SingleInstance", out created))
-            {
-                if (!created) return;
-                Application.Run(new Engine(openSettings));
-            }
         }
     }
 }

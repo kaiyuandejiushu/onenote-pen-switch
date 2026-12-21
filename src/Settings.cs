@@ -1,4 +1,4 @@
-// OneNotePenSwitch v3 - 配置模型与持久化
+// OneNotePenSwitch v3 - 配置模型与持久化 (settings.json) + 开机自启
 using System;
 using System.IO;
 using System.Runtime.Serialization;
@@ -13,12 +13,22 @@ namespace OneNotePenSwitch
         [DataMember] public int Version = 4;
         [DataMember] public int HoldMs = 400;             // 长按判定阈值 (ms)
         [DataMember] public int ZoomIntervalMs = 250;     // 连续缩放间隔 (ms, 越小越快)
-        [DataMember] public string[] CyclePens = { "笔划橡皮擦", "笔: 红色", "文本笔", "笔: 黑色" };
+        [DataMember] public string[] CyclePens = (string[])SettingsStore.DefaultCyclePens.Clone();
         [DataMember] public string[] Bindings = (string[])KeyTable.DefaultIds.Clone();   // F13..F20 各自绑定的功能 id
+
+        public void ResetDefaults()
+        {
+            HoldMs = 400;
+            ZoomIntervalMs = 250;
+            CyclePens = (string[])SettingsStore.DefaultCyclePens.Clone();
+            Bindings = (string[])KeyTable.DefaultIds.Clone();
+        }
     }
 
     internal static class SettingsStore
     {
+        public static readonly string[] DefaultCyclePens = { "笔划橡皮擦", "笔: 红色", "文本笔", "笔: 黑色" };
+
         public static string PathFor(string exeDir) { return Path.Combine(exeDir, "settings.json"); }
 
         public static Settings Load(string path)
@@ -37,12 +47,11 @@ namespace OneNotePenSwitch
             }
             catch (Exception ex) { Log.Write("读取配置失败: " + ex.Message); }
 
-            if (s.CyclePens == null || s.CyclePens.Length == 0)
-                s.CyclePens = new[] { "笔划橡皮擦", "笔: 红色", "文本笔", "笔: 黑色" };
+            if (s.CyclePens == null || s.CyclePens.Length == 0) s.CyclePens = (string[])DefaultCyclePens.Clone();
             if (s.HoldMs < 150 || s.HoldMs > 1200) s.HoldMs = 400;
             if (s.ZoomIntervalMs < 100 || s.ZoomIntervalMs > 1000) s.ZoomIntervalMs = 250;
 
-            // 按键分配: 长度必须为 8, 未知 id 回落默认
+            // 按键分配: 长度必须为 8, 未知 id 回退默认
             if (s.Bindings == null || s.Bindings.Length != KeyTable.KeyCount)
                 s.Bindings = (string[])KeyTable.DefaultIds.Clone();
             else
@@ -58,6 +67,7 @@ namespace OneNotePenSwitch
         {
             try
             {
+                s.Version = 4;
                 using (var fs = File.Create(path))
                     new DataContractJsonSerializer(typeof(Settings)).WriteObject(fs, s);
             }
