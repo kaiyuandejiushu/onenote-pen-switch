@@ -48,7 +48,14 @@ namespace OneNotePenSwitch
             AutomationElement sub = null;
             try
             {
-                // CacheRequest: 一次调用把整棵树的 Name/ControlType 批量取回, 避免几千次跨进程属性读取
+                // 1) 精确名直查: 条件在服务端过滤, 通常 ~15ms (比全树扫描快一个数量级)
+                try
+                {
+                    var exact = root.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.NameProperty, name));
+                    if (exact != null) return exact;
+                }
+                catch { }
+                // 2) 子串匹配: 一次 CacheRequest 把整棵树的 Name/ControlType 批量取回, 避免几千次跨进程属性读取
                 var cr = new CacheRequest();
                 cr.Add(AutomationElement.NameProperty);
                 cr.Add(AutomationElement.ControlTypeProperty);
@@ -78,6 +85,15 @@ namespace OneNotePenSwitch
         private static AutomationElement TabDrawEl(AutomationElement root)
         {
             if (_tabDraw != null) return _tabDraw;
+            try
+            {
+                // 先按"类型=TabItem 且 名称=绘图"精确查找 (服务端过滤, ~15ms)
+                var exact = root.FindFirst(TreeScope.Descendants,
+                    new AndCondition(new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.TabItem),
+                                     new PropertyCondition(AutomationElement.NameProperty, "绘图")));
+                if (exact != null) { _tabDraw = exact; return exact; }
+            }
+            catch { }
             try
             {
                 var all = root.FindAll(TreeScope.Descendants,
@@ -188,8 +204,10 @@ namespace OneNotePenSwitch
                 }
             }
             // 慢路径: 用户可能手动选了循环外的笔 (如荧光笔), 全树扫描兜底
+            // 扫描时顺手把循环内画笔与"选择"写入缓存, 之后的按键走快路径 (不再重复全树扫描)
             try
             {
+                string found = null;
                 var cr = new CacheRequest();
                 cr.Add(AutomationElement.NameProperty);
                 cr.Add(SelectionItemPattern.Pattern);
@@ -201,13 +219,24 @@ namespace OneNotePenSwitch
                         try
                         {
                             string n = e.Cached.Name;
-                            if (string.IsNullOrEmpty(n) || !IsPenName(n)) continue;
+                            if (string.IsNullOrEmpty(n)) continue;
+                            if (cycle != null)
+                            {
+                                foreach (var c in cycle)
+                                {
+                                    if (n == c) _cache[c] = e;
+                                    else if (!_cache.ContainsKey(c) && n.IndexOf(c, StringComparison.Ordinal) >= 0) _cache[c] = e;
+                                }
+                            }
+                            if (n == "选择") _cache["选择"] = e;
+                            if (found != null || !IsPenName(n)) continue;
                             object sp;
-                            if (e.TryGetCachedPattern(SelectionItemPattern.Pattern, out sp) && ((SelectionItemPattern)sp).Current.IsSelected) return n;
+                            if (e.TryGetCachedPattern(SelectionItemPattern.Pattern, out sp) && ((SelectionItemPattern)sp).Current.IsSelected) found = n;
                         }
                         catch { }
                     }
                 }
+                return found;
             }
             catch { }
             return null;
@@ -218,6 +247,12 @@ namespace OneNotePenSwitch
             for (int i = 0; i < cycle.Length; i++)
                 if (current.IndexOf(cycle[i], StringComparison.Ordinal) >= 0) return i;
             return -1;
+        }
+
+        // 供启动/改设置时同步循环顺序, 让 F15 在任何时刻都能用上快路径
+        public static void SetCycle(string[] cycle)
+        {
+            if (cycle != null && cycle.Length > 0) _cyclePens = cycle;
         }
 
         public static void CyclePen(string[] cycle)
@@ -256,9 +291,6 @@ namespace OneNotePenSwitch
                 if (!TabIsDraw(root)) { SelectTab(root, "绘图"); Thread.Sleep(280); _cache.Clear(); root = Root(); }
                 if (root == null) return;
 
-                string curPen = FindSelectedPen(root, _cyclePens);
-                if (!string.IsNullOrEmpty(curPen)) _lastPen = curPen;
-
                 AutomationElement sel = Find("选择");
                 if (sel == null) { _cache.Clear(); sel = Find("选择"); }
                 if (sel == null) { Log.Write("notfound: 选择"); return; }
@@ -268,11 +300,15 @@ namespace OneNotePenSwitch
 
                 if (isOn)
                 {
+                    // 鼠标模式: 没有画笔处于选中态, 直接用上次记下的笔恢复 (免一次全树扫描)
                     ActivateTool(_lastPen);
                     Log.Write("toggle: 鼠标 -> " + _lastPen);
                 }
                 else
                 {
+                    // 笔模式: 先记下当前笔 (供下次恢复), 再切到鼠标
+                    string curPen = FindSelectedPen(root, _cyclePens);
+                    if (!string.IsNullOrEmpty(curPen)) _lastPen = curPen;
                     DoInvoke(sel);
                     Log.Write("toggle: 笔 -> 鼠标");
                 }

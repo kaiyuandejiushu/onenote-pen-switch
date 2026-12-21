@@ -59,6 +59,7 @@ namespace OneNotePenSwitch
 
             _settings = SettingsStore.Load(_settingsPath);
             KeyTable.Apply(_settings.Bindings);
+            OneNoteBridge.SetCycle(_settings.CyclePens);
             SetupTray();
 
             _tick = new System.Windows.Forms.Timer { Interval = 20 };
@@ -283,6 +284,7 @@ namespace OneNotePenSwitch
             if (_ctrlMomentary) { Native.Up(0x11); _ctrlMomentary = false; }
             _pressTime.Clear(); _holdFired.Clear();
             SettingsStore.Save(_settingsPath, _settings);
+            OneNoteBridge.SetCycle(_settings.CyclePens);
             _miAutoStart.Checked = AutoStart.IsEnabled();
         }
 
@@ -293,6 +295,7 @@ namespace OneNotePenSwitch
             _settings.CyclePens = new[] { "笔划橡皮擦", "笔: 红色", "文本笔", "笔: 黑色" };
             _settings.Bindings = (string[])KeyTable.DefaultIds.Clone();
             KeyTable.Apply(_settings.Bindings);
+            OneNoteBridge.SetCycle(_settings.CyclePens);
             SettingsStore.Save(_settingsPath, _settings);
         }
 
