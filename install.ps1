@@ -31,9 +31,19 @@ Start-Sleep -Milliseconds 400
 # v3 不再需要 pens.ini：settings.json 由程序首次运行自动生成（保留已有设置）
 Copy-Item $exe $dst -Force
 
+# 附带的工具与说明（驱动按键一键恢复脚本、图文说明）
+$toolsSrc = Join-Path $root 'tools'
+if (Test-Path $toolsSrc) {
+    New-Item -ItemType Directory -Force -Path (Join-Path $dst 'tools') | Out-Null
+    Copy-Item (Join-Path $toolsSrc '*') (Join-Path $dst 'tools') -Force
+}
+$docSrc = Join-Path $root 'docs\使用说明.md'
+if (Test-Path $docSrc) { Copy-Item $docSrc (Join-Path $dst '使用说明.txt') -Force }
+
 Set-ItemProperty -Path $runKey -Name $runName -Value ('"' + (Join-Path $dst 'OneNotePenSwitch.exe') + '"')
 Start-Process -FilePath (Join-Path $dst 'OneNotePenSwitch.exe') -WorkingDirectory $dst
 
 Write-Host "installed to $dst"
 Write-Host "auto start : HKCU Run\$runName"
 Write-Host "next step  : map your tablet buttons to F13..F20 in the driver (see README)"
+Write-Host "tool       : $dst\tools\Restore-DriverKeys.bat (restore tablet buttons if deleted by mistake)"
