@@ -1,4 +1,4 @@
-# Install OneNotePenSwitch to %LOCALAPPDATA%\OneNotePenSwitch and enable auto start.
+﻿# Install OneNotePenSwitch to %LOCALAPPDATA%\OneNotePenSwitch and enable auto start.
 # Usage:  powershell -ExecutionPolicy Bypass -File .\install.ps1
 #         powershell -ExecutionPolicy Bypass -File .\install.ps1 -Uninstall
 param(

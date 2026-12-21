@@ -125,8 +125,7 @@ namespace OneNotePenSwitch
             switch (b.Mode)
             {
                 case KeyMode.Momentary:
-                    if (_zoomKey == 0) { Actions.Run(b.A); _ctrlMomentary = true; }   // 缩放已占用 Ctrl 时不重复按下
-                    Log.Write(Fx(vk) + " Ctrl 按下");
+                    if (_zoomKey == 0) { Actions.Run(b.A); _ctrlMomentary = true; Log.Write(Fx(vk) + " Ctrl 按下"); }   // 缩放已占用 Ctrl 时不重复按下
                     return;
                 case KeyMode.Tap:
                     if (!Allowed(b, b.A)) { Log.Write(Fx(vk) + " 跳过(非OneNote)"); return; }
@@ -148,8 +147,11 @@ namespace OneNotePenSwitch
             switch (b.Mode)
             {
                 case KeyMode.Momentary:
-                    if (_ctrlMomentary) { if (_zoomKey == 0) Actions.Run(b.B); _ctrlMomentary = false; }  // 缩放仍占用 Ctrl 时交给 StopZoom 释放
-                    Log.Write(Fx(vk) + " Ctrl 松开");
+                    if (_ctrlMomentary)
+                    {
+                        if (_zoomKey == 0) Actions.Run(b.B); _ctrlMomentary = false;   // 缩放仍占用 Ctrl 时交给 StopZoom 释放
+                        Log.Write(Fx(vk) + " Ctrl 松开");
+                    }
                     return;
                 case KeyMode.Tap:
                     return;

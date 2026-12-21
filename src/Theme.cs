@@ -16,8 +16,15 @@ namespace OneNotePenSwitch
         public static readonly Color Accent = Color.FromArgb(0, 122, 255);        // #007AFF
         public static readonly Color Green = Color.FromArgb(52, 199, 89);         // #34C759
         public static readonly Color TrackOff = Color.FromArgb(233, 233, 235);    // #E9E9EB
-        public static readonly Color CardHover = Color.FromArgb(245, 249, 255);   // 悬停浅蓝灰
-        public static readonly Color AccentBorder = Color.FromArgb(150, 190, 255); // 悬停描边
+        public static readonly Color HoverFill = Color.FromArgb(244, 244, 247);   // #F4F4F7 功能块悬停胶囊
+        public static readonly Color DropFill = Color.FromArgb(234, 243, 255);    // #EAF3FF 拖动落点
+        public static readonly Color SlotFill = Color.FromArgb(250, 250, 252);    // #FAFAFC 拖动后留下的空槽
+        public static readonly Color SlotBorder = Color.FromArgb(230, 230, 235);  // #E6E6EB
+        public static readonly Color KeyCapFill = Color.FromArgb(242, 242, 247);  // #F2F2F7 键帽
+        public static readonly Color KeyCapBorder = Color.FromArgb(225, 225, 230); // #E1E1E6
+        public static readonly Color TextFaint = Color.FromArgb(198, 198, 204);   // #C6C6CC 拖动中的标题
+        public static readonly Color ChevRest = Color.FromArgb(176, 176, 184);    // #B0B0B8 静止状态箭头
+        public static readonly Color GhostBorder = Color.FromArgb(210, 210, 216); // #D2D2D8 浮起胶囊描边
 
         public static Font F(float size, FontStyle st = FontStyle.Regular)
         {
@@ -38,33 +45,6 @@ namespace OneNotePenSwitch
             p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
             p.CloseFigure();
             return p;
-        }
-    }
-
-    internal sealed class Card : Panel
-    {
-        private bool _hover;
-        public bool Hover { get { return _hover; } set { if (_hover != value) { _hover = value; Invalidate(); } } }
-
-        public Card()
-        {
-            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-            BackColor = Theme.Bg;
-        }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            var g = e.Graphics;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(Theme.Bg);
-            using (var path = Theme.RoundedRect(new RectangleF(0.5f, 0.5f, Width - 1, Height - 1), 12))
-            using (var b = new SolidBrush(_hover ? Theme.CardHover : Theme.Card))
-            using (var pen = new Pen(_hover ? Theme.AccentBorder : Theme.CardBorder))
-            {
-                g.FillPath(b, path);
-                g.DrawPath(pen, path);
-            }
-            base.OnPaint(e);
         }
     }
 
