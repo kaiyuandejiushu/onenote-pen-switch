@@ -146,7 +146,7 @@ namespace OneNotePenSwitch
             reset.Click += delegate { _onReset(); RefreshUi(); };
             Controls.Add(reset);
 
-            var ver = MakeLabel("v3.2.0 · github.com/kaiyuandejiushu/onenote-pen-switch", Theme.F(9f), Theme.TextDim, Theme.Bg);
+            var ver = MakeLabel("v3.2.1 · github.com/kaiyuandejiushu/onenote-pen-switch", Theme.F(9f), Theme.TextDim, Theme.Bg);
             ver.Location = new Point(24, y + 26);
             Controls.Add(ver);
         }

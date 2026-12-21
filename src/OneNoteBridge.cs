@@ -13,9 +13,11 @@ namespace OneNotePenSwitch
         private static AutomationElement _root;
         private static IntPtr _rootHandle;
         private static readonly Dictionary<string, AutomationElement> _cache = new Dictionary<string, AutomationElement>();
+        private static AutomationElement _tabDraw;
 
         private static string _lastPen = "笔: 黑色";
         private static int _cycleIndex = 0;
+        private static string[] _cyclePens;
 
         private static IntPtr OneNoteWindow()
         {
@@ -27,7 +29,7 @@ namespace OneNotePenSwitch
         {
             IntPtr h = OneNoteWindow();
             if (h == IntPtr.Zero) { _root = null; return null; }
-            if (_root == null || _rootHandle != h) { _root = AutomationElement.FromHandle(h); _rootHandle = h; _cache.Clear(); }
+            if (_root == null || _rootHandle != h) { _root = AutomationElement.FromHandle(h); _rootHandle = h; _cache.Clear(); _tabDraw = null; }
             return _root;
         }
 
@@ -46,60 +48,92 @@ namespace OneNotePenSwitch
             AutomationElement sub = null;
             try
             {
-                var all = root.FindAll(TreeScope.Descendants, Condition.TrueCondition);
-                foreach (AutomationElement el in all)
+                // CacheRequest: 一次调用把整棵树的 Name/ControlType 批量取回, 避免几千次跨进程属性读取
+                var cr = new CacheRequest();
+                cr.Add(AutomationElement.NameProperty);
+                cr.Add(AutomationElement.ControlTypeProperty);
+                using (cr.Activate())
                 {
-                    try
+                    var all = root.FindAll(TreeScope.Descendants, Condition.TrueCondition);
+                    foreach (AutomationElement el in all)
                     {
-                        string n = el.Current.Name;
-                        if (string.IsNullOrEmpty(n)) continue;
-                        var t = el.Current.ControlType;
-                        if (!t.Equals(ControlType.Button) && !t.Equals(ControlType.SplitButton) && !t.Equals(ControlType.MenuItem) && !t.Equals(ControlType.ListItem)) continue;
-                        if (n == name) return el;   // 精确名优先(避免 "选择" 命中 "套索选择")
-                        if (sub == null && n.IndexOf(name, StringComparison.Ordinal) >= 0) sub = el;
+                        try
+                        {
+                            string n = el.Cached.Name;
+                            if (string.IsNullOrEmpty(n)) continue;
+                            var t = el.Cached.ControlType;
+                            if (!t.Equals(ControlType.Button) && !t.Equals(ControlType.SplitButton) && !t.Equals(ControlType.MenuItem) && !t.Equals(ControlType.ListItem)) continue;
+                            if (n == name) return el;   // 精确名优先(避免 "选择" 命中 "套索选择")
+                            if (sub == null && n.IndexOf(name, StringComparison.Ordinal) >= 0) sub = el;
+                        }
+                        catch { }
                     }
-                    catch { }
                 }
             }
             catch { }
             return sub;
         }
 
-        private static bool TabIsDraw(AutomationElement root)
+        // 缓存的"绘图"选项卡元素 (避免每次按键都全树扫描找 TabItem)
+        private static AutomationElement TabDrawEl(AutomationElement root)
         {
+            if (_tabDraw != null) return _tabDraw;
             try
             {
-                var all = root.FindAll(TreeScope.Descendants, Condition.TrueCondition);
+                var all = root.FindAll(TreeScope.Descendants,
+                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.TabItem));
                 foreach (AutomationElement e in all)
                 {
                     try
                     {
-                        if (!e.Current.ControlType.Equals(ControlType.TabItem)) continue;
-                        if (e.Current.Name.IndexOf("绘图", StringComparison.Ordinal) < 0) continue;
-                        object sp;
-                        if (e.TryGetCurrentPattern(SelectionItemPattern.Pattern, out sp))
-                            return ((SelectionItemPattern)sp).Current.IsSelected;
+                        string n = e.Current.Name;
+                        if (!string.IsNullOrEmpty(n) && n.IndexOf("绘图", StringComparison.Ordinal) >= 0) { _tabDraw = e; break; }
                     }
                     catch { }
                 }
             }
             catch { }
-            return true; // 假设已在绘图选项卡
+            return _tabDraw;
+        }
+
+        private static bool TabIsDraw(AutomationElement root)
+        {
+            var t = TabDrawEl(root);
+            if (t == null) return true; // 找不到就假设已在绘图选项卡
+            try
+            {
+                object sp;
+                if (t.TryGetCurrentPattern(SelectionItemPattern.Pattern, out sp))
+                    return ((SelectionItemPattern)sp).Current.IsSelected;
+            }
+            catch { }
+            return true;
         }
 
         private static bool SelectTab(AutomationElement root, string tabName)
         {
+            AutomationElement tab = TabDrawEl(root);
+            if (tab != null && tab.Current.Name.IndexOf(tabName, StringComparison.Ordinal) >= 0)
+            {
+                try
+                {
+                    object sp;
+                    if (tab.TryGetCurrentPattern(SelectionItemPattern.Pattern, out sp)) { ((SelectionItemPattern)sp).Select(); return true; }
+                }
+                catch { }
+            }
             try
             {
-                var all = root.FindAll(TreeScope.Descendants, Condition.TrueCondition);
+                var all = root.FindAll(TreeScope.Descendants,
+                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.TabItem));
                 foreach (AutomationElement e in all)
                 {
                     try
                     {
-                        if (!e.Current.ControlType.Equals(ControlType.TabItem)) continue;
-                        if (e.Current.Name.IndexOf(tabName, StringComparison.Ordinal) < 0) continue;
+                        string n = e.Current.Name;
+                        if (string.IsNullOrEmpty(n) || n.IndexOf(tabName, StringComparison.Ordinal) < 0) continue;
                         object sp;
-                        if (e.TryGetCurrentPattern(SelectionItemPattern.Pattern, out sp)) { ((SelectionItemPattern)sp).Select(); return true; }
+                        if (e.TryGetCurrentPattern(SelectionItemPattern.Pattern, out sp)) { ((SelectionItemPattern)sp).Select(); _tabDraw = e; return true; }
                     }
                     catch { }
                 }
@@ -133,21 +167,46 @@ namespace OneNotePenSwitch
             return false;
         }
 
-        private static string FindSelectedPen(AutomationElement root)
+        private static string FindSelectedPen(AutomationElement root, string[] cycle)
         {
-            try
+            // 快路径: 只查已缓存的循环内画笔的选中态 (每支 1 次 IPC, 通常 ~10ms; 全树扫描最坏 1s+)
+            if (cycle != null)
             {
-                var all = root.FindAll(TreeScope.Descendants, Condition.TrueCondition);
-                foreach (AutomationElement e in all)
+                foreach (var name in cycle)
                 {
                     try
                     {
-                        string n = e.Current.Name;
-                        if (string.IsNullOrEmpty(n) || !IsPenName(n)) continue;
-                        object sp;
-                        if (e.TryGetCurrentPattern(SelectionItemPattern.Pattern, out sp) && ((SelectionItemPattern)sp).Current.IsSelected) return n;
+                        AutomationElement e;
+                        if (_cache.TryGetValue(name, out e) && e != null)
+                        {
+                            object sp;
+                            if (e.TryGetCurrentPattern(SelectionItemPattern.Pattern, out sp) && ((SelectionItemPattern)sp).Current.IsSelected)
+                                return e.Current.Name;
+                        }
                     }
                     catch { }
+                }
+            }
+            // 慢路径: 用户可能手动选了循环外的笔 (如荧光笔), 全树扫描兜底
+            try
+            {
+                var cr = new CacheRequest();
+                cr.Add(AutomationElement.NameProperty);
+                cr.Add(SelectionItemPattern.Pattern);
+                using (cr.Activate())
+                {
+                    var all = root.FindAll(TreeScope.Descendants, Condition.TrueCondition);
+                    foreach (AutomationElement e in all)
+                    {
+                        try
+                        {
+                            string n = e.Cached.Name;
+                            if (string.IsNullOrEmpty(n) || !IsPenName(n)) continue;
+                            object sp;
+                            if (e.TryGetCachedPattern(SelectionItemPattern.Pattern, out sp) && ((SelectionItemPattern)sp).Current.IsSelected) return n;
+                        }
+                        catch { }
+                    }
                 }
             }
             catch { }
@@ -164,6 +223,7 @@ namespace OneNotePenSwitch
         public static void CyclePen(string[] cycle)
         {
             if (cycle == null || cycle.Length == 0) return;
+            _cyclePens = cycle;
             try
             {
                 var root = Root(); if (root == null) { Log.Write("skip: OneNote 不在前台"); return; }
@@ -171,7 +231,7 @@ namespace OneNotePenSwitch
                 if (root == null) return;
 
                 // 若当前有画笔处于选中态, 让循环从"当前笔的下一支"继续
-                string cur = FindSelectedPen(root);
+                string cur = FindSelectedPen(root, cycle);
                 int pos = string.IsNullOrEmpty(cur) ? -1 : IndexOfCycle(cycle, cur);
                 if (pos >= 0) _cycleIndex = (pos + 1) % cycle.Length;
 
@@ -196,7 +256,7 @@ namespace OneNotePenSwitch
                 if (!TabIsDraw(root)) { SelectTab(root, "绘图"); Thread.Sleep(280); _cache.Clear(); root = Root(); }
                 if (root == null) return;
 
-                string curPen = FindSelectedPen(root);
+                string curPen = FindSelectedPen(root, _cyclePens);
                 if (!string.IsNullOrEmpty(curPen)) _lastPen = curPen;
 
                 AutomationElement sel = Find("选择");
