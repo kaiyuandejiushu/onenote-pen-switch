@@ -1,5 +1,15 @@
 # 更新日志
 
+## v3.2.1 (2026-12-22)
+
+### 性能
+
+- **切笔 / 切鼠标提速**：`CyclePen`、`ToggleSelect` 不再每次从 OneNote 的 UIA 树全量扫描
+  - 新增缓存元素快路径：直接用控件缓存读取 `SelectionItemPattern.IsSelected` 判断当前笔（约 12ms），
+    命中失败才回退 `CacheRequest` 批量扫描（一次性缓存 Name/ControlType，避免逐个属性跨进程读取）
+  - 切页签判断改用已缓存的「绘图」页签元素，不再每次全量扫描
+  - OneNote 页面较重、UIA 响应慢时，单次按键从 0.3–1.1s 降到常规 30–150ms
+
 ## v3.2.0 (2026-12-22)
 
 ### 新增
